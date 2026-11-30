@@ -12,6 +12,9 @@ from langgraph.store.memory import InMemoryStore
 
 from mambo_agents import create_mambo_agent
 from mambo_agents.backends.store import StoreBackend
+from mambo_agents.middleware.mcp import MCPMiddleware
+from mambo_agents.middleware.patch_tool_calls import PatchToolCallsMiddleware
+from mambo_agents.middleware.reorder_tool_messages import ReorderToolMessagesMiddleware
 from mambo_agents.middleware.security_review import SecurityReviewConfig
 
 
@@ -189,6 +192,120 @@ class TestSubagentsRouting:
         )
         assert agent is not None
         assert _graph_has_task_tool(agent)
+
+
+# ============================================================================
+# General-purpose subagent — inherited middleware
+# ============================================================================
+
+
+class _StubMCPMiddleware(MCPMiddleware):
+    """MCPMiddleware stub that skips the init-time server connection."""
+
+    def __init__(self):
+        self.tools = [_make_stub_tool("mcp_call_tool")]
+        self._direct_mode = True
+
+
+def _capture_subagent_builds(monkeypatch) -> list[dict]:
+    """Record the kwargs used to build each subagent graph."""
+    import mambo_agents.middleware.subagents as subagents_mod
+
+    captured: list[dict] = []
+    real_create = subagents_mod._langchain_create_agent
+
+    def _spy(model, **kwargs):
+        captured.append({"model": model, **kwargs})
+        return real_create(model, **kwargs)
+
+    monkeypatch.setattr(subagents_mod, "_langchain_create_agent", _spy)
+    return captured
+
+
+def _find_general_purpose(captured: list[dict]) -> dict:
+    return next(c for c in captured if c.get("name") == "general-purpose")
+
+
+class TestGeneralPurposeInheritance:
+    def test_shares_mcp_middleware(self, monkeypatch):
+        mcp = _StubMCPMiddleware()
+        captured = _capture_subagent_builds(monkeypatch)
+
+        create_mambo_agent(
+            _create_model(),
+            backend=_make_backend(),
+            include_general_purpose=True,
+            middleware=[mcp],
+        )
+
+        gp = _find_general_purpose(captured)
+        gp_middleware = list(gp["middleware"])
+        assert mcp in gp_middleware
+        assert sum(isinstance(m, MCPMiddleware) for m in gp_middleware) == 1
+
+        tool_names = {t.name for t in gp["tools"]}
+        tool_names |= {
+            t.name for m in gp_middleware for t in getattr(m, "tools", [])
+        }
+        assert "mcp_call_tool" in tool_names
+
+    def test_reorder_present_patch_absent(self, monkeypatch):
+        captured = _capture_subagent_builds(monkeypatch)
+
+        create_mambo_agent(
+            _create_model(),
+            backend=_make_backend(),
+            include_general_purpose=True,
+        )
+
+        gp_middleware = list(_find_general_purpose(captured)["middleware"])
+        assert any(
+            isinstance(m, ReorderToolMessagesMiddleware) for m in gp_middleware
+        )
+        assert not any(
+            isinstance(m, PatchToolCallsMiddleware) for m in gp_middleware
+        )
+
+    def test_no_mcp_middleware_no_inheritance(self, monkeypatch):
+        captured = _capture_subagent_builds(monkeypatch)
+
+        create_mambo_agent(
+            _create_model(),
+            backend=_make_backend(),
+            include_general_purpose=True,
+        )
+
+        gp = _find_general_purpose(captured)
+        assert not any(
+            isinstance(m, MCPMiddleware) for m in gp["middleware"]
+        )
+
+    def test_manual_general_purpose_not_overridden(self, monkeypatch):
+        from mambo_agents.middleware.subagents import SubAgent
+
+        mcp = _StubMCPMiddleware()
+        captured = _capture_subagent_builds(monkeypatch)
+
+        create_mambo_agent(
+            _create_model(),
+            backend=_make_backend(),
+            include_general_purpose=True,
+            middleware=[mcp],
+            subagents=[
+                SubAgent(
+                    name="general-purpose",
+                    description="Custom gp",
+                    system_prompt="Custom.",
+                    model=_create_model(),
+                )
+            ],
+        )
+
+        gps = [c for c in captured if c.get("name") == "general-purpose"]
+        assert len(gps) == 1
+        assert not any(
+            isinstance(m, MCPMiddleware) for m in gps[0]["middleware"]
+        )
 
 
 # ============================================================================

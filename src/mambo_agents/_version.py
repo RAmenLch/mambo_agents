@@ -1,3 +1,3 @@
 """Mambo Agents version."""
 
-__version__ = "0.4.2b8"
+__version__ = "0.4.2b9"

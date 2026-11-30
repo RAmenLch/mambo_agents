@@ -1589,7 +1589,9 @@ async for event in agent.astream(
 ### 13.2 General-purpose Sub-agent
 
 Setting `include_general_purpose=True` automatically creates a `general-purpose` sub-agent that
-shares the main agent's model and backend tools, suitable for isolating complex multi-step subtasks:
+shares the main agent's model, backend tools, and the MCP tools exposed through `MCPMiddleware`
+(the very same instances are reused, so the tool set, MCP system prompt and security-review
+unpacking behave identically), suitable for isolating complex multi-step subtasks:
 
 ```python
 agent = create_mambo_agent(
@@ -1604,6 +1606,8 @@ large-scale search, etc.).
 
 > **Note:** If you've already manually defined a sub-agent named `general-purpose` in `subagents`,
 > `include_general_purpose=True` will not create a duplicate — your manual definition takes precedence.
+> In that case MCP tools are not inherited automatically; pass `MCPMiddleware` in that sub-agent's
+> own `middleware`.
 
 ### 13.3 Async Sub-agents
 

@@ -32,6 +32,7 @@ from mambo_agents.middleware.backend_tools import (
     BackendToolsMiddleware,
     build_tool_descriptions,
 )
+from mambo_agents.middleware.mcp import MCPMiddleware
 from mambo_agents.middleware.memory import (
     MamboMemoryMiddleware,
     MemoryConfig,
@@ -631,10 +632,17 @@ def create_mambo_agent(
         gp_middleware: list[AgentMiddleware] = [
             BackendToolsMiddleware(backend, **_backend_tools_kwargs)
         ]
+        # Reuse the exact MCPMiddleware instances so the general-purpose
+        # subagent gets the same MCP tools, system prompt section and
+        # tool_unpacker behaviour as the main agent.
+        gp_middleware.extend(
+            m for m in (middleware or []) if isinstance(m, MCPMiddleware)
+        )
         if _security_review_middleware is not None:
             gp_middleware.append(_security_review_middleware)
         if _vc_middleware is not None:
             gp_middleware.append(_vc_middleware)
+        gp_middleware.append(ReorderToolMessagesMiddleware())
 
         gp_spec = SubAgent(
             name=GENERAL_PURPOSE_NAME,

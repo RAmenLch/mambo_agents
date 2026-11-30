@@ -1539,7 +1539,9 @@ async for event in agent.astream(
 ### 13.2 通用子代理
 
 设置 `include_general_purpose=True` 后，框架自动创建一个名为 `general-purpose` 的子代理。
-它与主 Agent 使用**同一个**模型和后端工具，适合用来隔离执行复杂的多步骤子任务：
+它与主 Agent 使用**同一个**模型、后端工具，以及主 Agent 通过 `MCPMiddleware` 接入的 MCP 工具
+（直接复用同一个中间件实例，因此工具集合、MCP 系统提示、安全审查解包行为完全一致），
+适合用来隔离执行复杂的多步骤子任务：
 
 ```python
 agent = create_mambo_agent(
@@ -1552,7 +1554,8 @@ agent = create_mambo_agent(
 委托给子代理执行（如并行研究、大范围搜索等）。
 
 > **注意：** 如果你已经在 `subagents` 中手动定义了一个名为 `general-purpose` 的子代理，
-> `include_general_purpose=True` 不会重复创建，以你手动定义的为准。
+> `include_general_purpose=True` 不会重复创建，以你手动定义的为准。此时 MCP 工具也不会自动
+> 继承，需要在该子代理的 `middleware` 中自行传入 `MCPMiddleware`。
 
 ### 13.3 异步子代理
 
